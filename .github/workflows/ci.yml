@@ -1,0 +1,48 @@
+# Tests on GitHub's own runners: unit tests, then the full container suite
+# (service + fixture origin in Docker). The network-isolation check needs the
+# VPS's neighbour containers and reports SKIPPED here, as it does off the VPS.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts && npm run build
+      - name: Throwaway .env
+        run: |
+          cp .env.example .env
+          sed -i "s/^PAGEFETCH_TOKEN=.*/PAGEFETCH_TOKEN=$(openssl rand -hex 24)/" .env
+      - run: ./scripts/test-container.sh
