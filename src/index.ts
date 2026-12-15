@@ -21,6 +21,14 @@ if (config.robotsOverride.size > 0) {
   )
 }
 
+if (config.hourCapOverrides.size > 0) {
+  const caps = [...config.hourCapOverrides].map(([host, cap]) => `${host}=${cap}/h`).join(", ")
+  console.warn(
+    `[pagefetch] Hourly cap overridden for ${caps} (default ${config.maxRequestsPerDomainHour}/h). ` +
+      `Spacing, benching and disabling still apply to those domains.`,
+  )
+}
+
 if (config.cdpUrl) {
   console.warn(
     `[pagefetch] ATTACHED to an existing browser at ${config.cdpUrl}.\n` +

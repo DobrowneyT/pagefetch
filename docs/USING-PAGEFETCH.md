@@ -379,10 +379,14 @@ try.
 | Control | Value | How it is enforced |
 |---|---|---|
 | Per-domain spacing | ≥ 5 s between requests | By **waiting**. Your call takes longer; it does not fail. |
-| Per-domain quota | max 20/hour | By **refusing**, with `retry_after`. |
+| Per-domain quota | max 20/hour, unless the operator set another cap for that domain | By **refusing**, with `retry_after`. |
 | Global concurrency | 2 pages at once | By queueing. |
 | After a 429/403 | That domain is benched for 1 hour | `domain_benched` |
 | 3 blocks in a day | Domain disabled until manually re-enabled | `domain_benched`, with the reason in `detail` |
+
+**The operator can set a different hourly cap for named domains**
+(`PAGEFETCH_DOMAIN_HOUR_CAP`, server config). Callers cannot change it, and the
+`rate_limited` detail always states the cap that applied.
 
 **`robots.txt` counts against the quota**, because it is a real request to the
 origin. The first fetch to a new domain therefore uses two of the twenty.

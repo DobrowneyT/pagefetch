@@ -18,7 +18,9 @@
  *   - **≥ 5 s between requests** is enforced by *waiting*. Refusing here would
  *     make every second request in a batch fail, which is not what a rate is.
  *   - **20 requests/hour** is enforced by *refusing*, with `retry_after`. This
- *     is the cap that actually bounds what we do to a domain.
+ *     is the cap that actually bounds what we do to a domain. A person can
+ *     raise or lower it for named domains with `PAGEFETCH_DOMAIN_HOUR_CAP`;
+ *     a caller never can.
  *
  * A slot is reserved at the moment it is granted, not when the request
  * completes, so twenty-five simultaneous callers do not all pass the quota check
@@ -26,7 +28,7 @@
  * than after waiting two minutes to be refused.
  */
 import type { Code } from "./codes.js"
-import type { Config } from "./config.js"
+import { hourCapFor, type Config } from "./config.js"
 import type { Store } from "./store.js"
 
 const HOUR_MS = 3_600_000
@@ -95,14 +97,15 @@ export class Limiter {
 
     const windowStart = now - HOUR_MS
     const used = this.store.countRequestsSince(host, windowStart)
+    const cap = hourCapFor(this.config, host)
 
-    if (used >= this.config.maxRequestsPerDomainHour) {
+    if (used >= cap) {
       const oldest = this.store.oldestRequestSince(host, windowStart) ?? now
       const retryAfter = Math.max(1, Math.ceil((oldest + HOUR_MS - now) / 1000))
       return {
         allowed: false,
         code: "rate_limited",
-        detail: `${host} has used its ${this.config.maxRequestsPerDomainHour} requests for this hour`,
+        detail: `${host} has used its ${cap} requests for this hour`,
         retryAfter,
       }
     }
