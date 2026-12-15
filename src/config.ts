@@ -12,6 +12,16 @@ export interface Config {
   minDomainIntervalSeconds: number
   /** The hourly cap. Enforced by refusing, with `retry_after`. */
   maxRequestsPerDomainHour: number
+  /**
+   * Per-domain replacements for the hourly cap, keyed by domain.
+   *
+   * A config entry, never a request parameter — the same rule as the robots
+   * override, so no caller can raise a limit by insistence. A key covers the
+   * domain and every subdomain of it (`amazon.ca` covers `www.amazon.ca`), and
+   * the most specific key wins. Spacing, benching and disabling still apply:
+   * this changes how many requests an hour, never how fast or how persistently.
+   */
+  hourCapOverrides: Map<string, number>
   /** How long a domain sits out after it blocks us. */
   benchMinutes: number
   /** Blocks in a day before the domain is disabled until a human intervenes. */
@@ -125,6 +135,44 @@ function hostSet(raw: string | undefined): Set<string> {
   )
 }
 
+/**
+ * Parse `PAGEFETCH_DOMAIN_HOUR_CAP` — `host=cap` pairs, comma separated.
+ *
+ * Strict on purpose: a typo here silently leaves a domain on the default cap,
+ * or silently lifts one, so anything malformed refuses to start.
+ */
+function hourCapMap(raw: string | undefined): Map<string, number> {
+  const caps = new Map<string, number>()
+  for (const entry of (raw ?? "").split(",").map((part) => part.trim()).filter(Boolean)) {
+    const match = /^([a-z0-9.-]+)\s*=\s*(\d+)$/i.exec(entry)
+    const cap = match ? Number(match[2]) : NaN
+    if (!match || !Number.isSafeInteger(cap) || cap <= 0) {
+      throw new Error(
+        `PAGEFETCH_DOMAIN_HOUR_CAP entry "${entry}" is not host=cap with a positive whole number, ` +
+          `e.g. PAGEFETCH_DOMAIN_HOUR_CAP=amazon.ca=120`,
+      )
+    }
+    caps.set((match[1] ?? "").toLowerCase().replace(/^\.+|\.+$/g, ""), cap)
+  }
+  return caps
+}
+
+/**
+ * The hourly cap that applies to `host`: the most specific override covering
+ * it, or the default. `amazon.ca` covers `www.amazon.ca`, never `notamazon.ca`.
+ */
+export function hourCapFor(
+  config: Pick<Config, "maxRequestsPerDomainHour" | "hourCapOverrides">,
+  host: string,
+): number {
+  const labels = host.toLowerCase().split(".")
+  for (let i = 0; i < labels.length; i += 1) {
+    const cap = config.hourCapOverrides.get(labels.slice(i).join("."))
+    if (cap !== undefined) return cap
+  }
+  return config.maxRequestsPerDomainHour
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const bind = env.PAGEFETCH_BIND ?? "127.0.0.1"
 
@@ -167,6 +215,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxConcurrency: number(env, "PAGEFETCH_MAX_CONCURRENCY", 2),
     minDomainIntervalSeconds: number(env, "PAGEFETCH_MIN_DOMAIN_INTERVAL_SECONDS", 5),
     maxRequestsPerDomainHour: number(env, "PAGEFETCH_MAX_REQUESTS_PER_DOMAIN_HOUR", 20),
+    hourCapOverrides: hourCapMap(env.PAGEFETCH_DOMAIN_HOUR_CAP),
     benchMinutes: number(env, "PAGEFETCH_BENCH_MINUTES", 60),
     blocksBeforeDisable: number(env, "PAGEFETCH_BLOCKS_BEFORE_DISABLE", 3),
     headless: env.PAGEFETCH_HEADLESS !== "false",
